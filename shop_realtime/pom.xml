@@ -53,6 +53,13 @@
             <artifactId>fastjson</artifactId>
         </dependency>
 
+        <!-- ===== 数据生成器（任务29）用到的 md5 工具 ===== -->
+        <dependency>
+            <groupId>commons-codec</groupId>
+            <artifactId>commons-codec</artifactId>
+            <version>1.10</version>
+        </dependency>
+
         <!-- ===== Redis（任务24/26）===== -->
         <dependency>
             <groupId>redis.clients</groupId>
