@@ -8,6 +8,9 @@ import org.apache.hadoop.hbase.client.{Connection, ConnectionFactory}
  *
  * 加载 classpath 下的 hbase-site.xml，并显式兜底 ZooKeeper 关键参数，
  * 供 [[com.cn.tz16.warehouse.realtime.process.OrderDetailWideBizProcess]] 写入 dwd_order_detail 使用。
+ *
+ * 【实训任务27 / 阶段4 D4-3】订单实时宽表 dwd_order_detail 的写入连接，
+ * ZooKeeper quorum=hadoop-11,hadoop-12,hadoop-13:2181，znode=/hbase。
  */
 object HbaseConf {
 

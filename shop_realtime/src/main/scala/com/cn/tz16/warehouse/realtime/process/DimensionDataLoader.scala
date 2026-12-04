@@ -12,6 +12,11 @@ import redis.clients.jedis.Jedis
  * @author: KING
  * @description: 从mysql中加载维度表到redis中
  * @Date:Created in 2020-09-19 21:48
+ *
+ * 【实训任务27 / 阶段4 D4-2 维度准备】
+ * 离线全量加载商品、店铺、商品分类、组织四张维度表到 Redis Hash：
+ * shop:dim_goods / shop:dim_shops / shop:dim_goods_cats / shop:dim_org，
+ * 供 Flink 订单宽表任务（OrderDetailWideBizProcess）实时关联拉宽。
  */
 object DimensionDataLoader {
 
