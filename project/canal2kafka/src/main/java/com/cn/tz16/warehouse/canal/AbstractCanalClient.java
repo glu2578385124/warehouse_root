@@ -27,6 +27,11 @@ import java.util.Map;
  * author: KING
  * description: 解析 canal 数据推送到 Kafka 抽象类
  * Date:Created in 2020-09-19 20:57
+ *
+ * 【实训任务27 / 阶段4 D4-2 订单链路②】
+ * 通过 Canal TCP 订阅 MySQL binlog（shop.*，核心为 shop.order_goods），
+ * 在 {@link #parseAndFormat} 中序列化为 CanalEntity JSON，
+ * 发送到 Kafka topic=canal_test，供 FlinkWideTest 消费完成维度拉宽。
  */
 public class AbstractCanalClient {
 
@@ -248,6 +253,7 @@ public class AbstractCanalClient {
             logger.info("kafka send {} start ; topic={}", eventType, kafkaTopic);
             debugLogger.debug("kafka send message : {}", message);
 
+            // [D4-2②] 将 binlog 变更 JSON 发送到 Kafka canal_test
             if (kafkaProducer != null) {
                 kafkaProducer.send(new ProducerRecord<String, String>(kafkaTopic, message));
             } else {

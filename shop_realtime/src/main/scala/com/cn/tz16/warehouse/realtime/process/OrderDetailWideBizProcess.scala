@@ -19,11 +19,17 @@ import java.util.Date
 import java.util.concurrent.TimeUnit
 
 /**
- * 任务28 事实表拉宽实现类。
+ * 订单明细事实表维度拉宽实现类。
  *
  * 订阅 Kafka 中 shop.order_goods 的 binlog 变更，按 5 秒滚动窗口攒批，
  * 到 Redis 的维度表（商品/分类/店铺/机构）里逐条补齐维度字段，
  * 组装成 [[OrderGoodsWideEntity]] 后写入 HBase 的 dwd_order_detail 表。
+ *
+ * 【实训任务27 / 阶段4 成果物映射】
+ *   D4-2 实时指标成果·订单链路③：Flink 过滤订单明细、5 秒窗口攒批并关联 Redis 维度；
+ *   D4-3 实时宽表：dwd_order_detail 的 20 个宽表字段在本类组装，rowkey=ogId、列族=detail。
+ *   编号说明：下方原教学注释中的“任务28”为课程原始工程编号（author: KING, 2020），
+ *             与本次实训“任务27”编号体系不同，二者指向同一条订单宽表拉宽链路，特此标注避免混淆。
  *
  * author: KING
  * description: 事实表拉宽实现
@@ -33,12 +39,13 @@ object OrderDetailWideBizProcess {
 
   def process(canalEntityDataStream: DataStream[CanalEntity]): Unit = {
 
-    // 只处理订单详情数据
+    // [D4-2③] 只处理订单明细表 shop.order_goods 的 binlog 变更，过滤掉订单主表等其他表
     val orderGoodsCanalEntityDataStream: DataStream[CanalEntity] =
       canalEntityDataStream.filter(canalEntity => {
         canalEntity.table == "shop.order_goods"
       })
 
+    // [D4-2③] 5 秒处理时间滚动窗口攒批；窗口内逐条关联 Redis 维度，输出订单宽表实体
     val orderGoodsWideEntityDataStream: DataStream[OrderGoodsWideEntity] =
       orderGoodsCanalEntityDataStream
         .timeWindowAll(Time.seconds(5))
@@ -60,7 +67,8 @@ object OrderDetailWideBizProcess {
             val goodsNum = valueOf(canalEntity, "goodsNum")
             val goodsPrice = valueOf(canalEntity, "goodsPrice")
 
-            // 与 redis 中的维度进行比较，拉宽
+            // [D4-2③] 关联 Redis 维度进行拉宽：
+            // 商品 -> 商品分类(三级->二级->一级)；店铺 -> 组织(城市->大区)
             val dimGoodsKey = "shop:dim_goods"
 
             if (jedis.hexists(dimGoodsKey, goodsId)) {
@@ -114,7 +122,8 @@ object OrderDetailWideBizProcess {
           jedis.close()
         })
 
-    // 写入 hbase：source -> transform -> sink
+    // [D4-3] 写入 HBase（source -> transform -> sink）：
+    // rowkey=ogId，列族 detail，逐字段 Put 到订单明细宽表 dwd_order_detail
     orderGoodsWideEntityDataStream.addSink(new RichSinkFunction[OrderGoodsWideEntity] {
 
       var connection: Connection = _
