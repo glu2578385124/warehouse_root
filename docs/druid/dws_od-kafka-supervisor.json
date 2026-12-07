@@ -1,0 +1,96 @@
+{
+  "type": "kafka",
+  "dataSchema": {
+    "dataSource": "dws_od",
+    "parser": {
+      "type": "string",
+      "parseSpec": {
+        "format": "json",
+        "timestampSpec": {
+          "column": "createTime",
+          "format": "yyyy-MM-dd HH:mm:ss",
+          "missingValue": "2020-01-01 00:00:00"
+        },
+        "dimensionsSpec": {
+          "dimensions": [
+            "orderId",
+            "orderNo",
+            "shopId",
+            "userId",
+            "orderStatus",
+            "deliverType",
+            "payType",
+            "isPay",
+            "areaId",
+            "areaIdPath",
+            "userName",
+            "userAddress",
+            "userPhone",
+            "orderScore",
+            "isInvoice",
+            "invoiceClient",
+            "orderRemarks",
+            "orderSrc",
+            "payRand",
+            "orderType",
+            "isRefund",
+            "isAppraise",
+            "cancelReason",
+            "rejectReason",
+            "rejectOtherReason",
+            "isClosed",
+            "goodsSearchKeys",
+            "orderunique",
+            "receiveTime",
+            "deliveryTime",
+            "tradeNo",
+            "dataFlag",
+            "createTime",
+            "settlementId",
+            "useScore",
+            "orderCode",
+            "extraJson",
+            "orderCodeTargetId",
+            "noticeDeliver",
+            "invoiceJson",
+            "payTime",
+            "isBatch",
+            "totalPayFee"
+          ]
+        }
+      }
+    },
+    "metricsSpec": [
+      { "type": "count", "name": "count" },
+      { "type": "doubleSum", "name": "goodsMoney", "fieldName": "goodsMoney" },
+      { "type": "doubleSum", "name": "deliverMoney", "fieldName": "deliverMoney" },
+      { "type": "doubleSum", "name": "totalMoney", "fieldName": "totalMoney" },
+      { "type": "doubleSum", "name": "realTotalMoney", "fieldName": "realTotalMoney" },
+      { "type": "doubleSum", "name": "needPay", "fieldName": "needPay" },
+      { "type": "doubleSum", "name": "commissionFee", "fieldName": "commissionFee" },
+      { "type": "doubleSum", "name": "scoreMoney", "fieldName": "scoreMoney" },
+      { "type": "doubleSum", "name": "lockCashMoney", "fieldName": "lockCashMoney" }
+    ],
+    "granularitySpec": {
+      "type": "uniform",
+      "segmentGranularity": "DAY",
+      "queryGranularity": "NONE",
+      "rollup": true
+    }
+  },
+  "ioConfig": {
+    "topic": "dws_od",
+    "consumerProperties": {
+      "bootstrap.servers": "hadoop-12:9092,hadoop-13:9092"
+    },
+    "taskCount": 1,
+    "replicas": 1,
+    "taskDuration": "PT1H"
+  },
+  "tuningConfig": {
+    "type": "kafka",
+    "maxRowsInMemory": 100000,
+    "maxRowsPerSegment": 5000000,
+    "resetOffsetAutomatically": true
+  }
+}
