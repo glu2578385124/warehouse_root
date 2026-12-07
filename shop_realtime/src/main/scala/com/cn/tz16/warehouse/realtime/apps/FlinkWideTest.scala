@@ -3,12 +3,12 @@ package com.cn.tz16.warehouse.realtime.apps
 import java.util.Properties
 
 import com.cn.tz16.warehouse.realtime.bean.CanalEntity
-import com.cn.tz16.warehouse.realtime.process.OrderDetailWideBizProcess
+import com.cn.tz16.warehouse.realtime.process.{OrderDetailWideBizProcess, OrderDruidProcess}
 import com.cn.tz16.warehouse.realtime.utils.GlobalConfigUtil
 import org.apache.flink.api.common.serialization.SimpleStringSchema
 import org.apache.flink.api.scala.createTypeInformation
 import org.apache.flink.streaming.api.scala.{DataStream, StreamExecutionEnvironment}
-import org.apache.flink.streaming.connectors.kafka.FlinkKafkaConsumer011
+import org.apache.flink.streaming.connectors.kafka.{FlinkKafkaConsumer011, FlinkKafkaProducer011}
 import org.apache.flink.api.scala._
 
 /**
@@ -21,6 +21,10 @@ import org.apache.flink.api.scala._
  *   D4-2 实时指标成果：订单链路 Canal→Kafka→Flink→HBase 中的 Flink 实时计算入口；
  *   D4-3 实时宽表与 OLAP 查询：本作业产出 HBase 订单明细宽表 dwd_order_detail（HBase 宽表部分）。
  * 边界说明：Phoenix SQL 查询对应任务28、Druid 对应任务29、可视化大屏对应任务30，均不在本类/任务27范围内。
+ *
+ * 【任务29 扩展（分支 task29-druid）】在上面 HBase 宽表链路之外，新增一条并列分支：
+ *   shop.orders → [[OrderDruidProcess]] → JSON → Kafka dws_od → Druid 实时摄取 → SQL 查询。
+ *   两条分支消费同一个 CanalEntity 流，互不影响；不需要 Druid 时删除第 6 步即可。
  */
 object FlinkWideTest {
 
@@ -49,10 +53,15 @@ object FlinkWideTest {
     val canalEntityDataStream: DataStream[CanalEntity] =
       canalJsonDataStream.map(json => CanalEntity(json))
 
-    // 5. 维度拉宽并写入 HBase
+    // 5. 【任务27】维度拉宽并写入 HBase
     OrderDetailWideBizProcess.process(canalEntityDataStream)
 
-    // 6. 执行
+    // 6. 【任务29】订单表清洗成 JSON，写入 Kafka dws_od，供 Druid 实时摄取
+    val orderJsonDataStream: DataStream[String] = OrderDruidProcess.process(canalEntityDataStream)
+    orderJsonDataStream.addSink(new FlinkKafkaProducer011[String](
+      GlobalConfigUtil.`output.topic`, new SimpleStringSchema(), properties))
+
+    // 7. 执行
     env.execute("FlinkWideTest")
   }
 }
