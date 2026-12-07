@@ -30,6 +30,7 @@ object FlinkKafkaTest {
     properties.setProperty("key.serializer", GlobalConfigUtil.`key.serializer`)
     properties.setProperty("key.deserializer", GlobalConfigUtil.`key.deserializer`)
 
+
     val click_log_kafkaConsumer: FlinkKafkaConsumer011[String] = new FlinkKafkaConsumer011[String](
       GlobalConfigUtil.`input.topic.click_log`, new SimpleStringSchema(), properties)
 

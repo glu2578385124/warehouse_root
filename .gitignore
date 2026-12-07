@@ -37,3 +37,9 @@ build/
 
 ### Mac OS ###
 .DS_Store
+
+### Local service credentials ###
+.shop_mvc/
+redis.properties
+.env
+.env.local

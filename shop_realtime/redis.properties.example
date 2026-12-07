@@ -1,0 +1,5 @@
+# Store the populated copy outside the repository, readable only by the job user.
+host=172.30.119.39
+port=6379
+timeout=10000
+# Set REDIS_PASSWORD or add password=<your password> in the private copy.
