@@ -209,17 +209,61 @@ java -cp shop_realtime/target/shop_realtime-1.0-SNAPSHOT.jar com.cn.tz16.warehou
 | MySQL `Access denied` | 用户的来源 Host、密码和权限；区分两段 Canal 认证 |
 | Kafka 分区 position 查询超时 | 所有 broker、分区 leader、消费组协调器可达性，不能只测 bootstrap TCP |
 | ZooKeeper `CONNECTIONLOSS` | quorum 地址、防火墙、服务状态及 `/hbase` |
+| HBase `Call to ...:16020 failed` / `RetriesExhaustedException` | 检查目标 RegionServer 的监听、主机 iptables、云安全组及代理路径；只放行 ZooKeeper 2181 不足以访问 HBase |
 | Redis `Read timed out` | 隧道、host/port、服务监听及两层 iptables 过滤 |
 | Redis `NOAUTH` / `invalid password` | 密码与配置优先级，保持认证开启 |
 | Windows `winutils.exe` / `HADOOP_HOME` 警告 | 优先使用匹配集群依赖的 Linux 环境；Windows 调试需匹配版本的 Hadoop 本地组件和有效目录，不能只填一个不存在的路径 |
 | Kafka serializer/deserializer 或未知配置项警告 | `FlinkWideTest` 当前共用消费者/生产者 Properties；后续应拆分并使用 Flink 序列化 Schema |
 | `AT_LEAST_ONCE ... checkpointing is not enabled ... NONE` | 当前入口未开启 checkpoint，不能承诺至少一次或端到端恰好一次；调整语义需同时验证状态存储、恢复和各 sink 行为 |
+| 关闭算子时出现 `Pending record count must be zero` | 先查此前导致任务失败的完整异常链；本次排障中先发生 HBase RPC 超时，Kafka pending-record 错误随后出现在清理阶段，仍需重跑确认是否消失 |
 | 主机名、`log.file`、算子名截断警告 | 与最终退出异常分开判断，保留完整 `Caused by` |
 
 `auto.offset.reset=earliest` 仅在没有有效已提交位点等情况下生效，不保证每次从头消费。重启、改变消费组或重置位点可能重放数据，应核对消费位点和下游写入结果。
+
+### 6.1 HBase RegionServer 网络排查
+
+本次实训环境出现过：ZooKeeper、Kafka、Redis 已可用，但写入 `dwd_order_detail` 仍因 `hadoop-13:16020` 连接中断而失败。HBase 客户端必须先访问元数据所在的 RegionServer，再访问业务行所在的 RegionServer，两个地址可能不同。
+
+按以下顺序检查，不要先通过增加重试或超时掩盖连接阻塞：
+
+1. 根据异常中的主机名和端口，在对应服务器的 **Linux 命令行**检查服务监听及现有规则：
+
+   ```bash
+   ss -lntp | grep ':16020'
+   iptables -nvL SHOP_IR_IN --line-numbers
+   ```
+
+2. 若使用本项目实训环境的自定义链，确认真实客户端出口 IP 到 16020 的放行规则在 DROP 前。先将下方变量替换为实际 IPv4 地址，再按需添加；这只修改运行时规则，不会自动持久化：
+
+   ```bash
+   CLIENT_PUBLIC_IP='替换为实际客户端出口IPv4地址'
+   if ! iptables -C SHOP_IR_IN -s "${CLIENT_PUBLIC_IP}/32" -p tcp --dport 16020 -j RETURN 2>/dev/null; then
+       iptables -I SHOP_IR_IN 1 -s "${CLIENT_PUBLIC_IP}/32" -p tcp --dport 16020 -j RETURN
+   fi
+   ```
+
+   这段命令仅适用于已确认存在 `SHOP_IR_IN`、且调用链与实训配置一致的环境。其他环境按实际防火墙配置调整；不要清空既有规则或对所有来源开放 HBase RPC。
+
+3. 同时核对云控制台中 **目标实例实际绑定的安全组**：入方向允许 TCP 16020，来源限定为实际客户端出口 IP `/32`，并确认没有更高优先级的拒绝规则。云安全组与服务器 iptables 是两层控制，二者均需允许该连接。
+4. 如规则存在但 `pkts/bytes` 一直为 0，在服务器执行下列命令，保持运行，再从客户端发起一次请求；结束后按 Ctrl+C，结合双方时间核对抓包：
+
+   ```bash
+   tcpdump -nn -i any 'tcp port 16020'
+   ```
+
+   未见对应公网请求时，优先核对云安全组、实际出口 IP、代理/TUN 路径及抓包时段；若已看到请求，则结合规则命中计数、回程路由和 RegionServer 日志继续定位。仅看到其他节点的内网连接，不代表本次客户端请求已到达。
+5. 放行后用实际 HBase 客户端验证元数据及目标表的只读 RPC，而不是只看 TCP 端口。表会随 region 分配或迁移使用不同 RegionServer，所有实际目标地址均应可达。
+
+本次 Windows 检测中，虽然仍打印 `winutils.exe` / `HADOOP_HOME` 警告，但随后元数据和业务表只读 RPC 均成功。因此该警告不能解释本次已确认的网络阻塞；Windows 本地组件问题仍需按实际运行需求单独处理。
 
 ## 7. 验证范围
 
 截至 2026-12-07，Redis 认证测试已完成修复前失败、修复后通过的验证，根工程 `mvn test` 及包含测试的 `mvn package` 均通过（当前共 1 项自动化测试），两个模块的包含依赖 jar 已生成。已通过本机 SSH 隧道验证实际 Redis AUTH、PING 和四个维度 Hash 的只读访问。
 
-Kafka 元数据和 ZooKeeper 健康响应已单独检测，但不代表完整端到端链路已验证。仍需按启动顺序使用少量数据确认 HBase 写入、Kafka `dws_od` 输出及 Druid 摄取。旧服务器兼容包/脚本不等同于当前源码产物，部署时使用本次重新打包的 jar。
+Kafka 元数据和 ZooKeeper 健康响应已单独检测。HBase 排障补充结果：
+
+- 在服务器 iptables 和云安全组均放行所需连接后，HBase 元数据只读 RPC 成功。
+- 对 `dwd_order_detail` 的行键 `150815` 进行只读存在性检查，响应为存在；本次该行对应的 RegionServer 为 `hadoop-12:16020`。这是当时的定位结果，不是固定部署约束。
+- 上述检测没有写入订单、修改 HBase 表或重置 Kafka 位点。已有行存在不代表本次 Flink 作业写入成功。
+
+完整端到端链路尚未重新验证。仍需按启动顺序使用少量数据确认 Flink 作业持续运行、HBase 新写入、Kafka `dws_od` 输出及 Druid 摄取，并确认清理阶段的 Kafka pending-record 错误是否随主故障修复而消失。旧服务器兼容包/脚本不等同于当前源码产物，部署时使用本次重新打包的 jar。
