@@ -20,11 +20,12 @@ object FlinkActionTask {
     //1.获取上下文环境
     val env: StreamExecutionEnvironment = StreamExecutionEnvironment.getExecutionEnvironment
     env.setParallelism(1)
+    env.enableCheckpointing(10000L)
 
     val properties: Properties = new Properties
     properties.setProperty("bootstrap.servers", GlobalConfigUtil.`bootstrap.servers`)
     properties.setProperty("zookeeper.connect", GlobalConfigUtil.`zookeeper.connect`)
-    properties.setProperty("group.id", "FlinkKafkaTest")
+    properties.setProperty("group.id", "FlinkActionTask")
     properties.setProperty("enable.auto.commit", GlobalConfigUtil.`enable.auto.commit`)
     properties.setProperty("auto.commit.interval.ms", GlobalConfigUtil.`auto.commit.interval.ms`)
     properties.setProperty("auto.offset.reset", GlobalConfigUtil.`auto.offset.reset`)

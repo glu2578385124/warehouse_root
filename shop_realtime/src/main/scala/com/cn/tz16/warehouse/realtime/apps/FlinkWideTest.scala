@@ -24,7 +24,7 @@ import org.apache.flink.api.scala._
  *
  * 【任务29 扩展（分支 task29-druid）】在上面 HBase 宽表链路之外，新增一条并列分支：
  *   shop.orders → [[OrderDruidProcess]] → JSON → Kafka dws_od → Druid 实时摄取 → SQL 查询。
- *   两条分支消费同一个 CanalEntity 流，互不影响；不需要 Druid 时删除第 6 步即可。
+ *   两条分支共享同一 Flink 作业；HBase 阻塞或失败也会影响订单流及 Druid 输出。
  */
 object FlinkWideTest {
 
@@ -32,6 +32,9 @@ object FlinkWideTest {
     // 1. 获取执行环境
     val env: StreamExecutionEnvironment = StreamExecutionEnvironment.getExecutionEnvironment
     env.setParallelism(1)
+    // Kafka 在成功检查点后提交消费位置，生产者的 AT_LEAST_ONCE 也需要检查点。
+    env.enableCheckpointing(10000L)
+    env.getCheckpointConfig.setMinPauseBetweenCheckpoints(10000L)
 
     // 2. Kafka 消费者配置
     val properties: Properties = new Properties

@@ -63,7 +63,8 @@ object DataGenerator {
   private val orderStatus = List(-3, -2, -1, 0, 1, 2)
   private val shopIds = (1 to 12).toList
   private val userIds = (1 to 12).toList
-  private val areaIds = (1 to 36).toList
+  // shop.areas province IDs: 1 is missing; 36 is a city.
+  private val areaIds = (2 to 35).toList
   private val goodsIds = List(100196, 100153, 100055, 100058, 100087)
 
   // ===== 日志数据 =====

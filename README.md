@@ -179,7 +179,15 @@ WHERE goodsId IN (100196, 100153, 100055, 100058, 100087);
 | `canal.ClusterCanalClient` | Canal→Kafka 转发 |
 | `canal.CanalTest` | Canal 调试，读取并确认消息，不作为正式 Kafka 转发入口 |
 
-表中所有入口均以 `com.cn.tz16.warehouse.` 开头。`FlinkKafkaTest` 与 `FlinkActionTask` 当前使用同一个消费组名 `FlinkKafkaTest`，同时启动会共享分区；独立调试时需明确消费组及位点策略。
+表中所有入口均以 `com.cn.tz16.warehouse.` 开头。`FlinkActionTask` 使用独立消费组 `FlinkActionTask`，`FlinkKafkaTest` 使用 `FlinkKafkaTest`。新消费组首次启动且没有保存点/已提交位点时，`earliest` 会重读历史消息，直接累加 Redis PV；只验证新访问时可用 JVM 参数 `-Dauto.offset.reset=latest`，须先启动作业再发送测试消息。
+
+`FlinkWideTest` 和 `FlinkActionTask` 已开启 10 秒周期检查点。默认本地内存后端的检查点不能代替持久保存点；停止/迁移前应成功完成停止保存点并使用其恢复，不能仅凭 Kafka 已提交位点恢复窗口状态。当前 Kafka 输出为 AT_LEAST_ONCE，故障重放仍可能重复累计 Druid 数量和金额。
+
+订单拉宽每个 5 秒窗口读取四张 Redis 维度表，在窗口内复用，减少远程请求；维度表数量较大时需评估全量读取的内存开销。四表顺序读取不提供跨表版本一致性，验收时应先完成维度加载。
+
+2026-12-07 已完成真实订单、访客事件和浏览器自动刷新验证，结果及边界见 [端到端验证记录](docs/e2e-verification-2026-12-07.md)。大屏项目为本机独立工程 `D:\IDEA_project\shop_mvc`，访问地址为 `http://localhost:8080/hello`。
+
+2026-12-08 修复“今日数据不更新”：恢复被暂停的 Druid 采集及已退出的订单 Flink 作业，并将六个今日面板统一为上海当天的自然日范围。故障经过、运行验证及重复累计风险见 [今日数据恢复记录](docs/today-data-recovery-2026-12-08.md)。`druidAvailable=true` 只表示连接成功，仍需核对 supervisor 是否为 `RUNNING`，不能将 `SUSPENDED` 的零 lag 当作正在实时采集。
 
 以下命令在完成配置的 **Linux 节点、项目根目录**运行；长期进程使用独立终端或进程管理器：
 
@@ -200,6 +208,8 @@ java -cp shop_realtime/target/shop_realtime-1.0-SNAPSHOT.jar com.cn.tz16.warehou
 `java -jar` 使用当前代码创建的本地 Flink 执行环境，不等同于向已有集群提交分布式作业。分布式部署需另外验证依赖打包、配置分发和提交参数。
 
 `DataGenerator` 默认参数为 10000。当前循环从 1 开始，条件为 `count < maxCount`；参数 3 最多尝试插入 2 条订单，每条附带 2 条明细。部分 SQL 异常会被打印后继续执行，需核对实际表数据，不能仅凭退出码或“新增”日志判断成功。该生成器当前不生成 `click_log` topic 消息。
+
+地区业务编号以 MySQL `shop.areas` 为准，不等于大屏展示列表的序号。2026-12-08 已核对并修正大屏全部省级编号：`34=澳门特别行政区`、`35=台湾省`，`36=安庆市`（父级 `3=安徽省`），`1` 无字典记录。新造数限定为有效省级 ID `2–35`，需重新启动已编译的 DataGenerator 后生效；历史无效 ID 1 仍保留未知标识，不猜测其名称。字典快照及造数范围回归见 `shop_realtime/src/test/resources/areas-dictionary-sample.json`。
 
 ## 6. 常见故障与已知限制
 
@@ -266,4 +276,6 @@ Kafka 元数据和 ZooKeeper 健康响应已单独检测。HBase 排障补充结
 - 对 `dwd_order_detail` 的行键 `150815` 进行只读存在性检查，响应为存在；本次该行对应的 RegionServer 为 `hadoop-12:16020`。这是当时的定位结果，不是固定部署约束。
 - 上述检测没有写入订单、修改 HBase 表或重置 Kafka 位点。已有行存在不代表本次 Flink 作业写入成功。
 
-完整端到端链路尚未重新验证。仍需按启动顺序使用少量数据确认 Flink 作业持续运行、HBase 新写入、Kafka `dws_od` 输出及 Druid 摄取，并确认清理阶段的 Kafka pending-record 错误是否随主故障修复而消失。旧服务器兼容包/脚本不等同于当前源码产物，部署时使用本次重新打包的 jar。
+后续已于 2026-12-07 完成真实订单的 MySQL→Canal→Kafka→Flink→HBase/Druid 验收：浏览器自动显示订单数加一，本次延迟约 14.7 秒；另验证 3 条访问事件得到 PV=3、UV=2、IP=2。详见前文链接的端到端验证记录。
+
+2026-12-08 已恢复被暂停的 Druid 采集和退出的订单作业，并修复大屏自然日范围及业务地区编号。当前回归检查包括数仓 2 项 Java 测试、大屏 18 项 Java 测试和 6 项前端检查。重复事件累计仍未完成按订单号去重对账，当前显示数量和金额不能直接作为准确业务结果。旧服务器兼容包/脚本及本机已有 jar 不等同于最新源码产物，部署前重新打包；已启动的 JVM 也需要重新加载对应版本。

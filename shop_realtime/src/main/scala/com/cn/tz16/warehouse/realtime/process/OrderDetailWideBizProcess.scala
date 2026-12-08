@@ -54,7 +54,13 @@ object OrderDetailWideBizProcess {
           println("===========进入拉宽任务")
 
           val jedis: Jedis = RedisUtil.getJedis()
-
+          // 一次窗口只读四张维度表，避免逐条关联时反复跨网往返 Redis。
+          // 维度快照只在当前窗口内使用，下一个窗口重新加载以接收维度更新。
+          try {
+          val goodsDimension = jedis.hgetAll("shop:dim_goods")
+          val categoriesDimension = jedis.hgetAll("shop:dim_goods_cats")
+          val shopsDimension = jedis.hgetAll("shop:dim_shops")
+          val organizationsDimension = jedis.hgetAll("shop:dim_org")
           val iterator = iterable.iterator
           // 遍历迭代器，进行数据遍历，拉宽
           while (iterator.hasNext) {
@@ -69,35 +75,33 @@ object OrderDetailWideBizProcess {
 
             // [D4-2③] 关联 Redis 维度进行拉宽：
             // 商品 -> 商品分类(三级->二级->一级)；店铺 -> 组织(城市->大区)
-            val dimGoodsKey = "shop:dim_goods"
-
-            if (jedis.hexists(dimGoodsKey, goodsId)) {
+            if (goodsDimension.containsKey(goodsId)) {
               // 获取商品维度数据
-              val str: String = jedis.hget(dimGoodsKey, goodsId)
+              val str: String = goodsDimension.get(goodsId)
               val dimGoodsDBEntity: DimGoodsDBEntity = DimGoodsDBEntity(str)
 
               // 通过 goodsCatId 关联商品分类维度表（三级）
-              val goodsCatJson: String = jedis.hget("shop:dim_goods_cats", dimGoodsDBEntity.goodsCatId + "")
+              val goodsCatJson: String = categoriesDimension.get(dimGoodsDBEntity.goodsCatId + "")
               val thirdDimGoodsCatDBEntity: DimGoodsCatDBEntity = DimGoodsCatDBEntity(goodsCatJson)
 
               // 三级找二级
-              val secondGoodsCatJson: String = jedis.hget("shop:dim_goods_cats", thirdDimGoodsCatDBEntity.parentId + "")
+              val secondGoodsCatJson: String = categoriesDimension.get(thirdDimGoodsCatDBEntity.parentId + "")
               val secondDimGoodsCatDBEntity: DimGoodsCatDBEntity = DimGoodsCatDBEntity(secondGoodsCatJson)
 
               // 二级找一级
-              val firstGoodsCatJson: String = jedis.hget("shop:dim_goods_cats", secondDimGoodsCatDBEntity.parentId + "")
+              val firstGoodsCatJson: String = categoriesDimension.get(secondDimGoodsCatDBEntity.parentId + "")
               val firstDimGoodsCatDBEntity: DimGoodsCatDBEntity = DimGoodsCatDBEntity(firstGoodsCatJson)
 
               // 拉宽店铺维度
-              val shopJson: String = jedis.hget("shop:dim_shops", dimGoodsDBEntity.shopId + "")
+              val shopJson: String = shopsDimension.get(dimGoodsDBEntity.shopId + "")
               val dimShopsDBEntity: DimShopsDBEntity = DimShopsDBEntity(shopJson)
 
               // 店铺找 city
-              val cityOrgJson: String = jedis.hget("shop:dim_org", dimShopsDBEntity.areaId + "")
+              val cityOrgJson: String = organizationsDimension.get(dimShopsDBEntity.areaId + "")
               val cityDimOrgDBEntity: DimOrgDBEntity = DimOrgDBEntity(cityOrgJson)
 
               // city 找大区
-              val regionOrgJson: String = jedis.hget("shop:dim_org", cityDimOrgDBEntity.parentId + "")
+              val regionOrgJson: String = organizationsDimension.get(cityDimOrgDBEntity.parentId + "")
               val regionDimOrgDBEntity: DimOrgDBEntity = DimOrgDBEntity(regionOrgJson)
 
               // 构建大宽表
@@ -119,7 +123,9 @@ object OrderDetailWideBizProcess {
             }
           }
 
-          jedis.close()
+          } finally {
+            jedis.close()
+          }
         })
 
     // [D4-3] 写入 HBase（source -> transform -> sink）：
