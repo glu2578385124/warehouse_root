@@ -92,12 +92,20 @@ object DataGenerator {
     Class.forName("com.mysql.jdbc.Driver")
     val connection: Connection = DriverManager.getConnection(URL, USER, PASSWORD)
 
-    // 默认造 10000 条；可以在运行参数里传条数，例如 DataGenerator 20 先小批量验证
+    // 用法：DataGenerator [条数] [间隔毫秒]
+    //   条数 > 0 表示造够这么多条就退出；条数 <= 0 表示无限循环，直到手动停止
+    //   间隔默认 50ms，传更小的值可以加快写入
+    // 例：DataGenerator 20       小批量验证，跑 20 条就退出
+    //     DataGenerator 0 100    每 100ms 写一单，一直跑（实时大屏演示用）
     val maxCount: Int = if (args.length > 0) args(0).toInt else 10000
-    LOG.info("开始造数，目标条数：{}", maxCount)
+    val intervalMs: Long = if (args.length > 1) args(1).toLong else 50L
+    val infinite: Boolean = maxCount <= 0
+
+    LOG.info("开始造数，{}，间隔 {}ms",
+      if (infinite) "无限循环（手动停止）" else s"目标条数：$maxCount", intervalMs)
 
     var count = 1
-    while (count < maxCount) {
+    while (infinite || count < maxCount) {
       try {
         // 日志数据（任务24 用户行为指标用），需要时取消注释
         // insertLogs(connection)
@@ -105,7 +113,9 @@ object DataGenerator {
         insertOrders(connection)
         LOG.info("==== 新增 order 数据：{} 条。 ====", count)
 
-        Thread.sleep(50)
+        if (intervalMs > 0) {
+          Thread.sleep(intervalMs)
+        }
       } catch {
         case e: Exception => e.printStackTrace()
       }
